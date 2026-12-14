@@ -451,7 +451,7 @@ finish_indexed_assignment:
             asgn_hot = 0;
             while (*ptr != OP_PUSH_TEMP) {
                 if (ptr == hot_byte)    /* it's our assignment expression */
-                    hot_node = expr_stack[top_expr_stack];
+                    hot_node = expr_stack[top_expr_stack - 1];
                 ptr++;
             }
             ptr++;
@@ -652,7 +652,10 @@ finish_indexed_assignment:
                             panic_moo("Not a codes expression in DECOMPILE!");
                         dealloc_node(codes);
                         DECOMPILE(bc, ptr, end, nullptr, nullptr);
-                        is_hot = (is_hot || ptr++ == hot_byte);
+                        /* Skip the OP_EXTENDED byte unconditionally: is_hot is
+                         * already set when the task stopped on the CATCH. */
+                        is_hot = (is_hot || ptr == hot_byte);
+                        ptr++;
                         if (*ptr++ != EOP_END_CATCH)
                             panic_moo("Missing END_CATCH in DECOMPILE!");
                         done = READ_LABEL();

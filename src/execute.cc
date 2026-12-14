@@ -1100,7 +1100,13 @@ do_test:
                 key = POP(); /* any except list or map */
                 value = POP(); /* any */
                 map = POP(); /* should be map */
-                if (map.type != TYPE_MAP || (key.is_collection() && TYPE_ANON != key.type)) {
+                if (map.type == TYPE_MAP && key.is_none()) {
+                    /* `^' or `$' on an empty map */
+                    free_var(key);
+                    free_var(value);
+                    free_var(map);
+                    PUSH_ERROR(E_RANGE);
+                } else if (map.type != TYPE_MAP || !is_valid_map_key(key)) {
                     free_var(key);
                     free_var(value);
                     free_var(map);
@@ -1219,13 +1225,14 @@ do_test:
                             list.type != TYPE_MAP)
                             || ((list.type == TYPE_LIST || list.type == TYPE_STR) &&
                                 index.type != TYPE_INT)
-                            || (list.type == TYPE_MAP && (index.is_collection() && TYPE_ANON != index.type))
+                            || (list.type == TYPE_MAP && !index.is_none() && !is_valid_map_key(index))
                             || (list.type == TYPE_STR && value.type != TYPE_STR)) {
                         free_var(value);
                         free_var(index);
                         free_var(list);
                         PUSH_ERROR(E_TYPE);
-                    } else if ((list.type == TYPE_LIST
+                    } else if ((list.type == TYPE_MAP && index.is_none())   /* `^' or `$' on an empty map */
+                               || (list.type == TYPE_LIST
                                 && (index.v.num < 1 || index.v.num > list.v.list[0].v.num /* size */))
                                || (list.type == TYPE_STR
                                    && (index.v.num < 1 || index.v.num > (int) memo_strlen(list.v.str)))) {
@@ -1496,6 +1503,12 @@ finish_comparison:
                         ans = listconcat(var_ref(lhs), var_ref(rhs));
                     } else {
                         ans = listappend(var_ref(lhs), var_ref(rhs));
+                    }
+
+                    if (value_bytes(ans) > server_int_option_cached(SVO_MAX_LIST_VALUE_BYTES)) {
+                        free_var(ans);
+                        ans.type = TYPE_ERR;
+                        ans.v.err = E_QUOTA;
                     }
                 } else {
                     ans.type = TYPE_ERR;
@@ -1819,9 +1832,11 @@ finish_comparison:
                         free_var(base);
                         PUSH_ERROR(E_RANGE);
                     } else {
+                        int f = from.v.num <= to.v.num ? (int)from.v.num : 1;
+                        int t = from.v.num <= to.v.num ? (int)to.v.num : 0;
                         PUSH((base.type == TYPE_STR
-                              ? substr(base, from.v.num, to.v.num)
-                              : sublist(base, from.v.num, to.v.num)));
+                              ? substr(base, f, t)
+                              : sublist(base, f, t)));
                         /* base freed by substr/sublist */
                         free_var(from);
                         free_var(to);
@@ -2378,7 +2393,10 @@ else if (obj.type == TYPE_##t1) {           \
                                 free_var(value);
                                 PUSH_ERROR(E_RANGE);
                             } else {
-                                res = listrangeset(base, from.v.num, to.v.num, value);
+                                Num len = base.v.list[0].v.num;
+                                Num f = from.v.num < 1 ? 1 : from.v.num;
+                                Num t = to.v.num > len ? len : to.v.num;
+                                res = listrangeset(base, (int)f, (int)t, value);
                                 if (value_bytes(res) <= server_int_option_cached(SVO_MAX_LIST_VALUE_BYTES))
                                     PUSH(res);
                                 else {
@@ -2395,7 +2413,10 @@ else if (obj.type == TYPE_##t1) {           \
                                 free_var(value);
                                 PUSH_ERROR(E_RANGE);
                             } else {
-                                res = strrangeset(base, from.v.num, to.v.num, value);
+                                Num len = memo_strlen(base.v.str);
+                                Num f = from.v.num < 1 ? 1 : from.v.num;
+                                Num t = to.v.num > len ? len : to.v.num;
+                                res = strrangeset(base, (int)f, (int)t, value);
                                 if (memo_strlen(res.v.str) <= server_int_option_cached(SVO_MAX_STRING_CONCAT))
                                     PUSH(res);
                                 else {
